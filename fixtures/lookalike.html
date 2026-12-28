@@ -1,0 +1,289 @@
+<!doctype html>
+<!-- Made-up look-alike of a chat site for browser tests: ChatGPT-like on chatgpt.com, otherwise Claude-like; ?as= overrides.
+     No network. All text is invented. The attachment, quote, edit-box and panel markup is invented too, not read from a site. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Look-alike chat</title>
+<style>
+  body { font: 16px/1.4 sans-serif; margin: 16px; }
+  [contenteditable] { border: 1px solid #888; padding: 4px; min-height: 1.4em; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style>
+<body>
+<main><div id="list"></div></main>
+<script>
+'use strict';
+const errors = [];
+addEventListener('error', (e) => errors.push(String(e.message)));
+addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
+
+const as = new URLSearchParams(location.search).get('as');
+const gpt = as ? as === 'chatgpt' : location.hostname === 'chatgpt.com';
+const main = document.querySelector('main');
+const list = document.getElementById('list');
+const cfg = { sendDelay: 0, sendAppears: 'with-text', echoDelay: 0, replaceSend: false, deadSend: false, asyncPaste: false, reuseRows: false, dropIds: false, sendLabel: '' };
+const sent = [];
+
+const make = (html) => { const t = document.createElement('template'); t.innerHTML = html; return t; };
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const paragraphs = (lines) => lines.map((l) => `<p>${esc(l) || '<br>'}</p>`).join('');
+const textNodes = (root) => {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), out = [];
+  while (walker.nextNode()) out.push(walker.currentNode);
+  return out;
+};
+
+// ---- history ----
+const convFromPath = () => /\/(?:c|chat)\/([\w-]+)/.exec(location.pathname)?.[1] ?? 'new';
+const storeKey = (c) => `lookalike:${gpt ? 'chatgpt' : 'claude'}:${c}`;
+const load = (c) => JSON.parse(localStorage.getItem(storeKey(c)) ?? '[]');
+const save = (c, t) => localStorage.setItem(storeKey(c), JSON.stringify(t));
+let conv = convFromPath();
+let turns = load(conv);
+let hidden = 0; // oldest turns unloaded
+
+// ---- transcript: reconciled like a framework would, holding on to the nodes it made ----
+let recs = []; // { key, row, role, sig, body, nodes: [[textNode, parent]] }, in DOM order
+
+const shell = (role) => gpt
+  ? role === 'user'
+    ? '<h4 data-conversation-role="user">You said:</h4><div data-id><div data-user-message-bubble="true"><div data-body></div></div></div>'
+    : '<div data-chatgpt-assistant-response data-id><h4 data-conversation-role="assistant">ChatGPT said:</h4><div data-chatgpt-selection-message-id data-body></div></div>'
+  : role === 'user'
+    ? '<div data-testid="user-message" data-body></div>'
+    : '<div data-testid="assistant-message"><h3 class="sr-only">Claude responded</h3><div class="standard-markdown" data-body></div><div class="cds-message-actions-outset"><button type="button">Copy</button></div></div>';
+
+const keyOf = (t) => `${conv} ${t.role} ${t.id}`;
+const sigOf = (t) => t.role + t.html.replace(/(^|>)[^<]+/g, '$1#');
+const inPlace = (r) => r.row.parentNode === list && r.row.contains(r.body) && r.nodes.every(([n, p]) => n.parentNode === p && r.body.contains(n));
+const check = (r, what) => inPlace(r) || (errors.push(`${what}: node no longer in place (${r.key})`), false);
+
+function write(r, t) {
+  if (r.sig && !check(r, 'redraw')) r.sig = null;
+  if (r.sig !== sigOf(t)) {
+    r.role = t.role;
+    r.row.innerHTML = shell(t.role);
+    r.body = r.row.querySelector('[data-body]');
+    r.body.innerHTML = t.html;
+    r.nodes = textNodes(r.body).map((n) => [n, n.parentNode]);
+    r.sig = sigOf(t);
+  } else {
+    const values = textNodes(make(t.html).content);
+    r.nodes.forEach(([n], i) => { if (n.data !== values[i].data) n.data = values[i].data; });
+  }
+  r.key = keyOf(t);
+  const idEl = gpt ? r.row.querySelector('[data-id]') : r.row;
+  const attr = gpt ? 'data-chatgpt-search-message-ids' : 'data-turn-key';
+  if (cfg.dropIds) idEl.removeAttribute(attr);
+  else idEl.setAttribute(attr, gpt ? `${t.id} ${t.id}` : t.id); // chatgpt.com lists an id twice
+  if (gpt) {
+    r.row.setAttribute('data-transcript-key', `${t.role}-message-${t.id}`);
+    if (t.role === 'assistant') r.body.setAttribute('data-chatgpt-selection-message-id', t.id);
+  } else r.row.setAttribute('data-testid', 'transcript-row');
+}
+
+function render() {
+  const old = recs;
+  const byKey = new Map(old.map((r) => [r.key, r]));
+  let prev = null;
+  recs = turns.slice(hidden).map((t, i) => {
+    let r = cfg.reuseRows ? old[i] : byKey.get(keyOf(t));
+    if (r && r.row.parentNode !== list) { check(r, 'redraw'); r = null; }
+    const fresh = !r;
+    r ??= { row: document.createElement('div') };
+    if (fresh) prev ? prev.after(r.row) : list.prepend(r.row);
+    write(r, t);
+    prev = r.row;
+    return r;
+  });
+  for (const r of old) if (!recs.includes(r)) r.row.remove();
+}
+
+// ---- composer ----
+const composer = document.createElement(gpt ? 'form' : 'fieldset');
+composer.innerHTML = '<div class="chips"></div><div class="ProseMirror" contenteditable="true"><p><br></p></div><div class="actions"></div>';
+main.append(composer);
+const [chips, editor, actions] = composer.children;
+if (gpt) editor.setAttribute('data-composer-markdown', '');
+else editor.setAttribute('data-testid', 'chat-input');
+
+const button = (type) => { const b = document.createElement('button'); b.type = type; return b; };
+let sendButton = button('button');
+const stopButton = button('button');
+stopButton.setAttribute('aria-label', 'Stop response');
+stopButton.textContent = 'Stop';
+if (gpt) { sendButton.setAttribute('data-composer-primary-action', ''); actions.append(sendButton); }
+
+let lines = ['']; // what the editor has taken in; other edits to its DOM are ignored
+let files = []; // { name, uploading }
+let quoted = '';
+let ready = false, readyTimer = 0, streaming = 0;
+const draft = () => lines.join('\n');
+const uploading = () => files.some((f) => f.uploading);
+
+function paint() {
+  const shown = cfg.sendAppears === 'always' || ready;
+  const b = sendButton;
+  const submit = shown && !streaming;
+  const label = submit ? cfg.sendLabel || (gpt ? 'Send' : 'Send message') : gpt && streaming ? 'Stop streaming' : 'Start voice';
+  b.toggleAttribute('data-send', submit);
+  b.disabled = submit && (!ready || uploading());
+  b.setAttribute('aria-label', label);
+  b.textContent = label;
+  if (gpt) { b.type = submit ? 'submit' : 'button'; return; }
+  if (submit) { if (!b.isConnected) actions.append(b); } else b.remove();
+  if (streaming) { if (!stopButton.isConnected) actions.append(stopButton); } else stopButton.remove();
+}
+
+// Send becomes ready sendDelay after there is something to send.
+function update() {
+  if (!draft().trim() && !files.length) {
+    clearTimeout(readyTimer);
+    readyTimer = 0;
+    ready = false;
+  } else if (!ready && !readyTimer) {
+    if (cfg.sendDelay) readyTimer = setTimeout(() => { readyTimer = 0; ready = true; paint(); }, cfg.sendDelay);
+    else ready = true;
+  }
+  paint();
+}
+
+// The draft changed: with replaceSend the button becomes a new element a task later, as after a late re-render.
+function changed() {
+  update();
+  if (cfg.replaceSend) setTimeout(() => {
+    if (!sendButton.hasAttribute('data-send') || !sendButton.isConnected) return;
+    const next = sendButton.cloneNode(true);
+    sendButton.replaceWith(next);
+    sendButton = next;
+  });
+}
+
+function paintChips() {
+  chips.replaceChildren(...files.map((f) => {
+    const chip = document.createElement('div');
+    chip.setAttribute('data-testid', 'file-attachment');
+    chip.textContent = f.name;
+    if (f.uploading) chip.append(Object.assign(document.createElement('progress'), { ariaLabel: 'Uploading' }));
+    return chip;
+  }));
+  if (!quoted) return;
+  const q = make('<div data-composer-quote><blockquote></blockquote><button type="button" aria-label="Remove quote">×</button></div>').content.firstChild;
+  q.firstChild.textContent = quoted;
+  q.lastChild.onclick = () => { quoted = ''; paintChips(); };
+  chips.append(q);
+}
+
+editor.addEventListener('paste', (e) => {
+  e.preventDefault();
+  const add = e.clipboardData.getData('text/plain').split('\n');
+  const append = getSelection().isCollapsed;
+  const apply = () => {
+    lines = append && draft() ? [...lines, ...add] : add;
+    editor.innerHTML = paragraphs(lines);
+    changed();
+  };
+  cfg.asyncPaste ? setTimeout(apply) : apply();
+});
+editor.addEventListener('input', (e) => {
+  if (!e.isTrusted) return;
+  lines = [...editor.childNodes].map((n) => n.textContent);
+  changed();
+});
+
+function send() {
+  if (cfg.deadSend || !ready || uploading() || streaming) return;
+  const from = conv, body = lines;
+  sent.push({ conv: from, text: (quoted ? `> ${quoted}\n` : '') + draft(), files: files.map((f) => f.name) });
+  lines = [''];
+  files = [];
+  quoted = '';
+  editor.innerHTML = '<p><br></p>';
+  paintChips();
+  update();
+  setTimeout(() => {
+    const history = from === conv ? turns : load(from);
+    history.push({ role: 'user', id: `sent-${crypto.randomUUID()}`, html: paragraphs(body) });
+    save(from, history);
+    if (from === conv) render();
+  }, cfg.echoDelay);
+}
+composer.addEventListener('submit', (e) => e.preventDefault());
+composer.addEventListener('click', (e) => { if (e.target.closest('button[data-send]')) send(); });
+
+function show(next) {
+  conv = next;
+  turns = load(conv);
+  hidden = 0;
+  render();
+}
+addEventListener('popstate', () => show(convFromPath()));
+
+window.T = {
+  sent, errors, draft,
+  seed(t) { turns = structuredClone(t); hidden = 0; save(conv, turns); render(); },
+  async stream(id, pieces) {
+    const from = conv, history = turns;
+    let t = history.find((x) => x.id === id);
+    if (!t) history.push(t = { role: 'assistant', id, html: '<p></p>' });
+    render();
+    const r = recs.find((x) => x.key === keyOf(t)); // undefined while the turn is unloaded
+    if (r && !r.nodes.length) {
+      const parent = r.body.lastElementChild ?? r.body;
+      r.nodes.push([parent.appendChild(document.createTextNode('')), parent]);
+    }
+    streaming++;
+    paint();
+    for (const piece of pieces) {
+      await new Promise((done) => setTimeout(done));
+      const tpl = make(t.html);
+      const last = textNodes(tpl.content).at(-1) ?? (tpl.content.lastElementChild ?? tpl.content).appendChild(document.createTextNode(''));
+      last.data += piece;
+      t.html = tpl.innerHTML;
+      save(from, history);
+      if (r && recs.includes(r) && r.key === `${from} ${t.role} ${id}`) {
+        check(r, 'stream');
+        r.nodes.at(-1)[0].data += piece;
+        r.sig = sigOf(t);
+      }
+    }
+    streaming--;
+    paint();
+  },
+  set(o) { Object.assign(cfg, o); render(); update(); },
+  attach(name, up = false) { files = [...files.filter((f) => f.name !== name), { name, uploading: up }]; paintChips(); update(); },
+  quote(text) { quoted = text; paintChips(); },
+  secondEditor(where) {
+    const ed = document.createElement('div');
+    ed.className = 'ProseMirror';
+    ed.contentEditable = 'true';
+    if (gpt) ed.setAttribute('data-composer-markdown', '');
+    const box = document.createElement(where === 'panel' ? 'aside' : 'div');
+    box.append(ed);
+    if (where === 'panel') { ed.textContent = 'Side panel notes'; main.prepend(box); return; }
+    const r = recs.findLast((x) => x.role === 'user');
+    if (!r) throw new Error('secondEditor: no user turn to edit');
+    ed.textContent = r.body.textContent;
+    box.append(...['Cancel', 'Save'].map((name) => Object.assign(button('button'), { textContent: name })));
+    r.row.append(box);
+  },
+  go(next) {
+    history.pushState(null, '', `${gpt ? '/c/' : '/chat/'}${next}${location.search}`);
+    show(next);
+  },
+  unload(n) { hidden = n; render(); },
+  restore() { hidden = 0; render(); },
+  regenerate(id, html, newId = id) {
+    const t = turns.find((x) => x.id === id);
+    Object.assign(t, { id: newId, html });
+    save(conv, turns);
+    render();
+  },
+  redraw: render,
+};
+
+render();
+paint();
+</script>
+</body>
+</html>

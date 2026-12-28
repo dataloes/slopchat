@@ -1,0 +1,73 @@
+/* Shared look of everything Slopchat adds. Light or dark follows the element's own color-scheme. */
+:host, :root {
+  /* Text: all pairs used are at least 4.5:1 on our surfaces and on a white or near-black page. */
+  --sc-ink: light-dark(#2b152b, #fff0f7);
+  --sc-soft: light-dark(#7b4767, #dcb4cd);
+  --sc-berry: light-dark(#c21a5f, #ff96bc);
+  --sc-on-berry: light-dark(#ffffff, #2b152b);
+
+  /* Surfaces: react is pink and solid, insert is cream or plum and dashed. */
+  --sc-react: light-dark(#fff0f6, #4a2743);
+  --sc-insert: light-dark(#fffaf4, #2b1c31);
+  --sc-paper: light-dark(#fff6ef, #331f39);
+  --sc-blush: light-dark(#ffdfec, #5f2a4c);
+  --sc-hover: light-dark(#ffcade, #7a3459);
+  --sc-line: light-dark(#f0b3cc, #8a5578);
+  --sc-field-line: light-dark(#a8688c, #b482a3);
+  --sc-focus: var(--sc-berry);
+  --sc-shadow: 0 1px 2px light-dark(#86285026, #00000059), 0 10px 28px light-dark(#8628502e, #00000080);
+
+  /* Shape */
+  --sc-r-pill: 999px;
+  --sc-r-surface: 22px;
+  --sc-r-card: 16px;
+  --sc-r-cell: 10px;
+  --sc-r-code: 6px;
+
+  /* Space */
+  --sc-1: 4px;
+  --sc-2: 8px;
+  --sc-3: 12px;
+  --sc-4: 16px;
+  --sc-6: 24px;
+
+  /* Size: hit is every button, pill is what is drawn inside it, cell is an emoji in the picker. */
+  --sc-hit: 28px;
+  --sc-pill: 28px;
+  --sc-cell: 36px;
+  --sc-emoji: 21px;
+
+  /* Type: the system's own fonts and emoji. */
+  --sc-font: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --sc-mono: ui-monospace, 'SF Mono', Consolas, monospace;
+  --sc-text-s: 12px;
+  --sc-text: 13px;
+  --sc-text-l: 15px;
+  --sc-title: 26px;
+  --sc-leading: 1.4;
+
+  /* Motion */
+  --sc-fast: 120ms;
+  --sc-slow: 240ms;
+  --sc-spring: cubic-bezier(.2, .86, .36, 1.32);
+  --sc-lift: translateY(-12%) scale(1.2) rotate(-7deg);
+}
+
+@media (pointer: coarse) {
+  :host, :root {
+    --sc-hit: 44px;
+    --sc-pill: 32px;
+    --sc-cell: 44px;
+    --sc-emoji: 25px;
+    --sc-text-s: 13px;
+    --sc-text: 15px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :host, :root {
+    --sc-fast: 0s;
+    --sc-slow: 0s;
+    --sc-lift: none;
+  }
+}

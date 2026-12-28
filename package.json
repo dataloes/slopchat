@@ -1,0 +1,26 @@
+{
+  "name": "slopchat",
+  "private": true,
+  "version": "0.0.1",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "wxt build",
+    "build:firefox": "wxt build -b firefox --mv3",
+    "zip": "wxt zip",
+    "zip:firefox": "wxt zip -b firefox --mv3",
+    "test": "vitest run",
+    "typecheck": "wxt prepare && tsc --noEmit",
+    "e2e": "WXT_E2E=1 wxt build && env -u WAYLAND_DISPLAY xvfb-run -a playwright test",
+    "e2e:firefox": "wxt build -b firefox --mv3 && env -u WAYLAND_DISPLAY xvfb-run -a node e2e/firefox.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^26.6.12",
+    "emojibase-data": "^18.0.0",
+    "jsdom": "^31.2.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2",
+    "wxt": "^0.21.5"
+  }
+}

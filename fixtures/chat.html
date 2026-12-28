@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8"><title>fixture chat</title>
+<style>body{font:15px sans-serif;max-width:600px;margin:2em auto}.msg{padding:12px;margin:8px 0;border:1px solid #ccc}.user{background:#eef}</style>
+<div id="log"></div>
+<form id="box"><textarea id="composer" rows="2" style="width:100%"></textarea><button id="send" disabled>Send</button></form>
+<script>
+// Fake chat: history lives in the page's localStorage, like a server would keep it.
+const conv = new URLSearchParams(location.search).get('c') || 'c1';
+const KEY = 'fixture-chat:' + conv;
+// ?seed=<json> seeds a history once (tests only; real history wins after the first save).
+const seed = new URLSearchParams(location.search).get('seed');
+if (seed && !localStorage.getItem(KEY)) localStorage.setItem(KEY, seed);
+const hist = JSON.parse(localStorage.getItem(KEY) || 'null') || [{ role: 'assistant', id: 'a1', text: 'Here is a haiku about reactions.' }];
+const log = document.getElementById('log');
+const draw = (m) => { const d = document.createElement('div'); d.className = 'msg ' + m.role; d.dataset.id = m.id; if (m.html) d.innerHTML = m.html; else if (m.html) d.innerHTML = m.html; else d.textContent = m.text; log.append(d); };
+const save = () => localStorage.setItem(KEY, JSON.stringify(hist));
+hist.forEach(draw);
+const send = document.getElementById('send');
+document.getElementById('composer').oninput = (e) => { send.disabled = !e.target.value.trim(); };
+document.getElementById('box').onsubmit = (ev) => {
+  ev.preventDefault();
+  const box = document.getElementById('composer'); const text = box.value.trim(); if (!text) return;
+  box.value = ''; send.disabled = true;
+  const u = { role: 'user', id: 'u' + hist.length, text }; hist.push(u); draw(u);
+  const a = { role: 'assistant', id: 'a' + hist.length, text: 'Noted.' };
+  setTimeout(() => { hist.push(a); draw(a); save(); }, 200);
+  save();
+};
+</script>

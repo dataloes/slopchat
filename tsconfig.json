@@ -1,0 +1,1 @@
+{ "extends": "./.wxt/tsconfig.json", "include": ["src", "e2e", "wxt.config.ts", "playwright.config.ts"] }
